@@ -1,4 +1,9 @@
 import torchvision
+from torchvision.models.detection import (
+    FasterRCNN_ResNet50_FPN_Weights,
+    FasterRCNN_MobileNet_V3_Large_320_FPN_Weights,
+    SSDLite320_MobileNet_V3_Large_Weights,
+)
 import cv2
 import torch
 from court_reference import CourtReference
@@ -7,12 +12,50 @@ import numpy as np
 from scipy.spatial import distance
 from tqdm import tqdm
 
+MODEL_REGISTRY = {
+    'fasterrcnn_resnet50_fpn': (
+        torchvision.models.detection.fasterrcnn_resnet50_fpn,
+        FasterRCNN_ResNet50_FPN_Weights.DEFAULT,
+    ),
+    'fasterrcnn_mobilenet_v3_large_320_fpn': (
+        torchvision.models.detection.fasterrcnn_mobilenet_v3_large_320_fpn,
+        FasterRCNN_MobileNet_V3_Large_320_FPN_Weights.DEFAULT,
+    ),
+    'ssdlite320_mobilenet_v3_large': (
+        torchvision.models.detection.ssdlite320_mobilenet_v3_large,
+        SSDLite320_MobileNet_V3_Large_Weights.DEFAULT,
+    ),
+}
+
+
 class PersonDetector():
-    def __init__(self, dtype=torch.FloatTensor):
-        self.detection_model = torchvision.models.detection.fasterrcnn_resnet50_fpn(pretrained=True)
-        self.detection_model = self.detection_model.to(dtype)
+    def __init__(self, device=None, weights_path=None, model_name='fasterrcnn_mobilenet_v3_large_320_fpn'):
+        if isinstance(device, str):
+            device = torch.device(device)
+        if device is None:
+            if torch.cuda.is_available():
+                device = torch.device('cuda')
+            elif getattr(torch.backends, 'mps', None) and torch.backends.mps.is_available():
+                device = torch.device('mps')
+            else:
+                device = torch.device('cpu')
+
+        model_key = model_name.lower()
+        if model_key not in MODEL_REGISTRY:
+            raise ValueError(f"Unsupported model_name '{model_name}'. Available options: {list(MODEL_REGISTRY.keys())}")
+
+        model_builder, default_weights = MODEL_REGISTRY[model_key]
+
+        if weights_path:
+                self.detection_model = model_builder(weights=None)
+                state_dict = torch.load(weights_path, map_location=device)
+                self.detection_model.load_state_dict(state_dict)
+        else:
+                self.detection_model = model_builder(weights=default_weights)
+        
+        self.detection_model = self.detection_model.to(device)
         self.detection_model.eval()
-        self.dtype = dtype
+        self.device = device
         self.court_ref = CourtReference()
         self.ref_top_court = self.court_ref.get_court_mask(2)
         self.ref_bottom_court = self.court_ref.get_court_mask(1)
@@ -25,7 +68,7 @@ class PersonDetector():
     def detect(self, image, person_min_score=0.85): 
         PERSON_LABEL = 1
         frame_tensor = image.transpose((2, 0, 1)) / 255
-        frame_tensor = torch.from_numpy(frame_tensor).unsqueeze(0).float().to(self.dtype)
+        frame_tensor = torch.from_numpy(frame_tensor).unsqueeze(0).float().to(self.device)
         
         with torch.no_grad():
             preds = self.detection_model(frame_tensor)

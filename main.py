@@ -126,7 +126,7 @@ def main(frames, scenes, bounces, ball_track, homography_matrices, kps_court, pe
  
 def write(imgs_res, fps, path_output_video):
     height, width = imgs_res[0].shape[:2]
-    out = cv2.VideoWriter(path_output_video, cv2.VideoWriter_fourcc(*'DIVX'), fps, (width, height))
+    out = cv2.VideoWriter(path_output_video, cv2.VideoWriter_fourcc(*'mp4v'), fps, (width, height))
     for num in range(len(imgs_res)):
         frame = imgs_res[num]
         out.write(frame)
@@ -139,11 +139,17 @@ if __name__ == '__main__':
     parser.add_argument('--path_ball_track_model', type=str, help='path to pretrained model for ball detection')
     parser.add_argument('--path_court_model', type=str, help='path to pretrained model for court detection')
     parser.add_argument('--path_bounce_model', type=str, help='path to pretrained model for bounce detection')
+    parser.add_argument('--path_person_model', type=str, help='path to pretrained model for person detection')
     parser.add_argument('--path_input_video', type=str, help='path to input video')
     parser.add_argument('--path_output_video', type=str, help='path to output video')
     args = parser.parse_args()
     
-    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    if torch.cuda.is_available():
+        device = 'cuda'
+    elif torch.backends.mps.is_available():
+        device = 'mps'
+    else:
+        device = 'cpu'
     frames, fps = read_video(args.path_input_video) 
     scenes = scene_detect(args.path_input_video)    
 
@@ -156,7 +162,7 @@ if __name__ == '__main__':
     homography_matrices, kps_court = court_detector.infer_model(frames)
 
     print('person detection')
-    person_detector = PersonDetector(device)
+    person_detector = PersonDetector(device=device, weights_path=args.path_person_model)
     persons_top, persons_bottom = person_detector.track_players(frames, homography_matrices, filter_players=False)
 
     # bounce detection
